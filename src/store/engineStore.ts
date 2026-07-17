@@ -1,30 +1,77 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { v4 as uuidv4 } from 'uuid';
-import type { EngineState, Rule } from './types';
+import type {
+  Condition,
+  ConditionGroup,
+  EngineState,
+  FactDefinition,
+  Rule,
+} from './types';
+import { createEmptyRule, isConditionGroup } from './types';
 
 const STORAGE_KEY = 'json-rules-engine-data';
+
+function renameFactInGroup(
+  group: ConditionGroup,
+  oldName: string,
+  newName: string
+): void {
+  for (const item of group.conditions) {
+    if (isConditionGroup(item)) {
+      renameFactInGroup(item, oldName, newName);
+    } else if ((item as Condition).fact === oldName) {
+      (item as Condition).fact = newName;
+    }
+  }
+}
+
+function regenerateConditionIds(group: ConditionGroup): ConditionGroup {
+  return {
+    ...group,
+    id: uuidv4(),
+    conditions: group.conditions.map((c) => {
+      if (isConditionGroup(c)) return regenerateConditionIds(c);
+      return { ...c, id: uuidv4() };
+    }),
+  };
+}
 
 export const useEngineStore = create<EngineState>()(
   immer((set, get) => ({
     facts: [],
     rules: [],
+    selectedRuleId: null,
     lastRunResult: undefined,
 
-    addFact: (fact) =>
+    addFact: (fact) => {
+      const id = uuidv4();
       set((state) => {
-        state.facts.push({ ...fact, id: uuidv4() });
+        state.facts.push({ ...fact, id });
         get().saveToStorage();
-      }),
+      });
+      return id;
+    },
 
     updateFact: (id, updates) =>
       set((state) => {
         const index = state.facts.findIndex((f) => f.id === id);
-        if (index !== -1) {
-          state.facts[index] = { ...state.facts[index], ...updates };
-          get().saveToStorage();
+        if (index === -1) return;
+
+        const previous = state.facts[index];
+        if (updates.name && updates.name !== previous.name) {
+          for (const rule of state.rules) {
+            renameFactInGroup(rule.conditions, previous.name, updates.name);
+          }
         }
+
+        state.facts[index] = { ...previous, ...updates };
+        get().saveToStorage();
       }),
+
+    renameFact: (id, newName) => {
+      get().updateFact(id, { name: newName });
+    },
 
     deleteFact: (id) =>
       set((state) => {
@@ -32,11 +79,18 @@ export const useEngineStore = create<EngineState>()(
         get().saveToStorage();
       }),
 
-    addRule: (rule) =>
+    addRule: (overrides) => {
+      const id = uuidv4();
+      const rule = { ...createEmptyRule(overrides), id };
+      // Ensure nested condition ids are unique
+      rule.conditions = regenerateConditionIds(rule.conditions);
       set((state) => {
-        state.rules.push({ ...rule, id: uuidv4() });
+        state.rules.push(rule);
+        state.selectedRuleId = id;
         get().saveToStorage();
-      }),
+      });
+      return id;
+    },
 
     updateRule: (id, updates) =>
       set((state) => {
@@ -50,44 +104,42 @@ export const useEngineStore = create<EngineState>()(
     deleteRule: (id) =>
       set((state) => {
         state.rules = state.rules.filter((r) => r.id !== id);
+        if (state.selectedRuleId === id) {
+          state.selectedRuleId = state.rules[0]?.id ?? null;
+        }
         get().saveToStorage();
       }),
 
-    duplicateRule: (id) =>
+    duplicateRule: (id) => {
+      const rule = get().rules.find((r) => r.id === id);
+      if (!rule) return null;
+
+      const newId = uuidv4();
+      const newRule: Rule = {
+        ...JSON.parse(JSON.stringify(rule)),
+        id: newId,
+        name: `${rule.name} (Copy)`,
+      };
+      newRule.conditions = regenerateConditionIds(newRule.conditions);
+
       set((state) => {
-        const rule = state.rules.find((r) => r.id === id);
-        if (rule) {
-          const newRule: Rule = {
-            ...JSON.parse(JSON.stringify(rule)),
-            id: uuidv4(),
-            name: `${rule.name} (Copy)`,
-          };
-          // Regenerate IDs for conditions
-          const regenerateIds = (
-            conditions: Rule['conditions']
-          ): Rule['conditions'] => {
-            return {
-              ...conditions,
-              id: uuidv4(),
-              conditions: conditions.conditions.map((c) => {
-                if ('conditions' in c) {
-                  return regenerateIds(c);
-                }
-                return { ...c, id: uuidv4() };
-              }),
-            };
-          };
-          newRule.conditions = regenerateIds(newRule.conditions);
-          state.rules.push(newRule);
-          get().saveToStorage();
-        }
-      }),
+        state.rules.push(newRule);
+        state.selectedRuleId = newId;
+        get().saveToStorage();
+      });
+      return newId;
+    },
 
     reorderRules: (startIndex, endIndex) =>
       set((state) => {
         const [removed] = state.rules.splice(startIndex, 1);
         state.rules.splice(endIndex, 0, removed);
         get().saveToStorage();
+      }),
+
+    selectRule: (id) =>
+      set((state) => {
+        state.selectedRuleId = id;
       }),
 
     setLastRunResult: (result) =>
@@ -104,6 +156,17 @@ export const useEngineStore = create<EngineState>()(
       set((state) => {
         state.facts = data.facts;
         state.rules = data.rules;
+        state.selectedRuleId = data.rules[0]?.id ?? null;
+        state.lastRunResult = undefined;
+        get().saveToStorage();
+      }),
+
+    applyTemplate: (facts, rules) =>
+      set((state) => {
+        state.facts = facts;
+        state.rules = rules;
+        state.selectedRuleId = rules[0]?.id ?? null;
+        state.lastRunResult = undefined;
         get().saveToStorage();
       }),
 
@@ -121,8 +184,9 @@ export const useEngineStore = create<EngineState>()(
         if (stored) {
           const data = JSON.parse(stored);
           set((state) => {
-            state.facts = data.facts || [];
-            state.rules = data.rules || [];
+            state.facts = (data.facts || []) as FactDefinition[];
+            state.rules = (data.rules || []) as Rule[];
+            state.selectedRuleId = state.rules[0]?.id ?? null;
           });
         }
       } catch (error) {
@@ -149,6 +213,7 @@ export const useEngineStore = create<EngineState>()(
       set((state) => {
         state.facts = [];
         state.rules = [];
+        state.selectedRuleId = null;
         state.lastRunResult = undefined;
         localStorage.removeItem(STORAGE_KEY);
       }),

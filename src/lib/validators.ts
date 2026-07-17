@@ -98,9 +98,10 @@ export function validateFactName(
 
 export function parseValueForType(value: string, type: FactType): unknown {
   switch (type) {
-    case 'number':
+    case 'number': {
       const num = parseFloat(value);
       return isNaN(num) ? 0 : num;
+    }
     case 'boolean':
       return value.toLowerCase() === 'true';
     case 'array':

@@ -8,6 +8,11 @@ import type {
   RuleResult,
   RuleEvent,
 } from '../store/types';
+import {
+  buildFactMap,
+  evaluateConditionGroup,
+  flattenConditionEvaluations,
+} from './conditionEval';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type EngineCondition = any;
@@ -44,7 +49,6 @@ function convertConditionGroupToEngine(
   } else if (group.type === 'any') {
     return { any: convertedConditions };
   } else {
-    // 'not' - only use first condition
     return { not: convertedConditions[0] };
   }
 }
@@ -72,8 +76,8 @@ export async function runEngine(
 ): Promise<EngineRunResult> {
   const startTime = performance.now();
   const engine = new Engine();
+  const factMap = buildFactMap(facts, factValues);
 
-  // Add enabled rules
   const enabledRules = rules.filter((r) => r.enabled);
   for (const rule of enabledRules) {
     try {
@@ -83,27 +87,18 @@ export async function runEngine(
     }
   }
 
-  // Prepare facts with defaults
-  const allFacts: Record<string, unknown> = {};
-  for (const fact of facts) {
-    allFacts[fact.name] =
-      factValues[fact.name] ??
-      fact.defaultValue ??
-      getDefaultForType(fact.type);
-  }
-
   try {
-    const { events, results: engineResults } = await engine.run(allFacts);
+    const { events, results: engineResults } = await engine.run(factMap);
     const endTime = performance.now();
 
-    // Map results back to our format
     const results: RuleResult[] = enabledRules.map((rule) => {
       const engineResult = engineResults.find((r) => r.name === rule.id);
+      const detailed = evaluateConditionGroup(rule.conditions, factMap);
       return {
         ruleId: rule.id,
         ruleName: rule.name,
         success: engineResult?.result ?? false,
-        conditions: [], // Engine doesn't provide detailed condition results easily
+        conditions: flattenConditionEvaluations(detailed),
       };
     });
 
@@ -112,25 +107,11 @@ export async function runEngine(
       results,
       timestamp: new Date(),
       executionTime: endTime - startTime,
+      factValues: { ...factMap },
     };
   } catch (error) {
     console.error('Engine run failed:', error);
     throw error;
-  }
-}
-
-function getDefaultForType(type: string): unknown {
-  switch (type) {
-    case 'number':
-      return 0;
-    case 'boolean':
-      return false;
-    case 'array':
-      return [];
-    case 'object':
-      return {};
-    default:
-      return '';
   }
 }
 
@@ -147,7 +128,9 @@ export function validateRuleConditions(
         validateGroup(condition as ConditionGroup);
       } else {
         const c = condition as Condition;
-        if (!factNames.has(c.fact)) {
+        if (!c.fact) {
+          errors.push('Condition is missing a fact');
+        } else if (!factNames.has(c.fact)) {
           errors.push(`Condition references unknown fact: ${c.fact}`);
         }
       }
@@ -155,5 +138,8 @@ export function validateRuleConditions(
   };
 
   validateGroup(rule.conditions);
+  if (!rule.event.type.trim()) {
+    errors.push('Event type is required');
+  }
   return errors;
 }
