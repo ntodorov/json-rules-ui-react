@@ -1,5 +1,3 @@
-export { ConditionBuilder } from './ConditionBuilder';
-export { ConditionGroup } from './ConditionGroup';
-export { ConditionRow } from './ConditionRow';
+export { ClauseBuilder } from './ClauseBuilder';
 export { OperatorSelect } from './OperatorSelect';
 export { ValueInput } from './ValueInput';

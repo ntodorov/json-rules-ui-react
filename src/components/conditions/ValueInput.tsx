@@ -1,5 +1,5 @@
 import { useFacts } from '../../hooks/useFacts';
-import { Input, Textarea } from '../common';
+import { Input, Textarea, Select } from '../common';
 import type { OperatorType } from '../../store/types';
 
 interface ValueInputProps {
@@ -18,31 +18,31 @@ export function ValueInput({
   const { getFactByName } = useFacts();
   const fact = getFactByName(factName);
   const factType = fact?.type || 'string';
-
-  // For 'in' and 'notIn' operators, always expect an array
   const isArrayInput = operator === 'in' || operator === 'notIn';
 
   if (isArrayInput) {
     const stringValue = Array.isArray(value)
-      ? JSON.stringify(value)
+      ? value.join(', ')
       : typeof value === 'string'
-      ? value
-      : '[]';
+        ? value
+        : '';
 
     return (
       <Input
         value={stringValue}
         onChange={(e) => {
-          try {
-            const parsed = JSON.parse(e.target.value);
-            onChange(Array.isArray(parsed) ? parsed : [e.target.value]);
-          } catch {
-            // Keep as string while typing
-            onChange(e.target.value);
+          const parts = e.target.value
+            .split(',')
+            .map((p) => p.trim())
+            .filter(Boolean);
+          if (factType === 'number') {
+            onChange(parts.map((p) => Number(p)));
+          } else {
+            onChange(parts);
           }
         }}
-        placeholder='["value1", "value2"]'
-        className="font-mono text-sm"
+        placeholder="value1, value2"
+        aria-label="Comparison value"
       />
     );
   }
@@ -57,25 +57,27 @@ export function ValueInput({
             onChange(e.target.value === '' ? '' : parseFloat(e.target.value))
           }
           placeholder="0"
+          aria-label="Comparison value"
         />
       );
 
     case 'boolean':
       return (
-        <select
-          value={String(value ?? '')}
+        <Select
+          value={String(value ?? 'true')}
           onChange={(e) => onChange(e.target.value === 'true')}
-          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
-        >
-          <option value="true">true</option>
-          <option value="false">false</option>
-        </select>
+          options={[
+            { value: 'true', label: 'true' },
+            { value: 'false', label: 'false' },
+          ]}
+          aria-label="Comparison value"
+        />
       );
 
     case 'array':
-    case 'object':
+    case 'object': {
       const jsonValue =
-        typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+        typeof value === 'string' ? value : JSON.stringify(value ?? (factType === 'array' ? [] : {}), null, 0);
 
       return (
         <Textarea
@@ -92,8 +94,10 @@ export function ValueInput({
           }
           rows={2}
           className="font-mono text-sm"
+          aria-label="Comparison value"
         />
       );
+    }
 
     default:
       return (
@@ -101,6 +105,7 @@ export function ValueInput({
           value={(value as string) ?? ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder="value"
+          aria-label="Comparison value"
         />
       );
   }

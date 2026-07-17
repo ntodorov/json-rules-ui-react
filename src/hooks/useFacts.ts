@@ -5,6 +5,7 @@ export function useFacts() {
   const facts = useEngineStore((state) => state.facts);
   const addFact = useEngineStore((state) => state.addFact);
   const updateFact = useEngineStore((state) => state.updateFact);
+  const renameFact = useEngineStore((state) => state.renameFact);
   const deleteFact = useEngineStore((state) => state.deleteFact);
 
   const getFactByName = (name: string): FactDefinition | undefined => {
@@ -25,6 +26,7 @@ export function useFacts() {
     facts,
     addFact,
     updateFact,
+    renameFact,
     deleteFact,
     getFactByName,
     getFactById,

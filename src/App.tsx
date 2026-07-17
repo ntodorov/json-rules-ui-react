@@ -1,12 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Toaster } from 'react-hot-toast';
-import { Header, MainLayout } from './components/layout';
-import { FactsPanel } from './components/facts';
-import { RulesPanel } from './components/rules';
-import { FactValuesModal, ResultsPanel } from './components/execution';
+import { Workspace } from './components/workspace';
 import { useEngine } from './hooks/useEngine';
-import { runEngine } from './lib/engine';
-import toast from 'react-hot-toast';
 
 function App() {
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -19,21 +14,12 @@ function App() {
     }
     return false;
   });
-  const [isRunModalOpen, setIsRunModalOpen] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
 
-  const {
-    facts,
-    rules,
-    lastRunResult,
-    setLastRunResult,
-    clearLastRunResult,
-    loadFromStorage,
-  } = useEngine();
+  const { loadFromStorage } = useEngine();
 
   useEffect(() => {
     loadFromStorage();
-  }, []);
+  }, [loadFromStorage]);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -44,58 +30,20 @@ function App() {
     localStorage.setItem('darkMode', String(isDarkMode));
   }, [isDarkMode]);
 
-  const handleRunEngine = async (factValues: Record<string, unknown>) => {
-    setIsRunning(true);
-    try {
-      const result = await runEngine(rules, facts, factValues);
-      setLastRunResult(result);
-      setIsRunModalOpen(false);
-
-      if (result.events.length > 0) {
-        toast.success(`${result.events.length} event(s) triggered!`);
-      } else {
-        toast('No events triggered', { icon: 'ℹ️' });
-      }
-    } catch (error) {
-      console.error('Engine run failed:', error);
-      toast.error('Failed to run engine');
-    } finally {
-      setIsRunning(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      <Header
-        onRunClick={() => setIsRunModalOpen(true)}
+    <>
+      <Workspace
         isDarkMode={isDarkMode}
-        onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
+        onToggleDarkMode={() => setIsDarkMode((v) => !v)}
       />
-
-      <MainLayout>
-        <FactsPanel />
-        <RulesPanel />
-      </MainLayout>
-
-      <FactValuesModal
-        isOpen={isRunModalOpen}
-        onClose={() => setIsRunModalOpen(false)}
-        onRun={handleRunEngine}
-        isRunning={isRunning}
-      />
-
-      {lastRunResult && (
-        <ResultsPanel result={lastRunResult} onClose={clearLastRunResult} />
-      )}
-
       <Toaster
         position="top-right"
         toastOptions={{
           className: 'text-sm',
-          duration: 3000,
+          duration: 2800,
         }}
       />
-    </div>
+    </>
   );
 }
 

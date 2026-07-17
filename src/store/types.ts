@@ -82,32 +82,60 @@ export interface EngineRunResult {
   results: RuleResult[];
   timestamp: Date;
   executionTime: number;
+  factValues?: Record<string, unknown>;
 }
 
 // Store State
 export interface EngineState {
   facts: FactDefinition[];
   rules: Rule[];
+  selectedRuleId: string | null;
   lastRunResult?: EngineRunResult;
 
   // Actions
-  addFact: (fact: Omit<FactDefinition, 'id'>) => void;
+  addFact: (fact: Omit<FactDefinition, 'id'>) => string;
   updateFact: (id: string, fact: Partial<FactDefinition>) => void;
+  renameFact: (id: string, newName: string) => void;
   deleteFact: (id: string) => void;
 
-  addRule: (rule: Omit<Rule, 'id'>) => void;
+  addRule: (rule?: Partial<Omit<Rule, 'id'>>) => string;
   updateRule: (id: string, rule: Partial<Rule>) => void;
   deleteRule: (id: string) => void;
-  duplicateRule: (id: string) => void;
+  duplicateRule: (id: string) => string | null;
   reorderRules: (startIndex: number, endIndex: number) => void;
+  selectRule: (id: string | null) => void;
 
   setLastRunResult: (result: EngineRunResult) => void;
   clearLastRunResult: () => void;
 
   importData: (data: { facts: FactDefinition[]; rules: Rule[] }) => void;
   exportData: () => { facts: FactDefinition[]; rules: Rule[] };
+  applyTemplate: (facts: FactDefinition[], rules: Rule[]) => void;
 
   loadFromStorage: () => void;
   saveToStorage: () => void;
   reset: () => void;
+}
+
+export function createEmptyConditionGroup(): ConditionGroup {
+  return {
+    id: `g-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    type: 'all',
+    conditions: [],
+  };
+}
+
+export function createEmptyRule(overrides?: Partial<Omit<Rule, 'id'>>): Omit<
+  Rule,
+  'id'
+> {
+  return {
+    name: 'Untitled rule',
+    description: '',
+    priority: 1,
+    enabled: true,
+    conditions: createEmptyConditionGroup(),
+    event: { type: 'my-event', params: {} },
+    ...overrides,
+  };
 }
